@@ -616,6 +616,49 @@ async def test_bulk_decrement_active_slots_avg_occupancy_seconds_has_minimum(
         )
 
 
+async def test_bulk_decrement_active_slots_after_limit_lowered_to_zero(
+    session: AsyncSession,
+):
+    paused = await create_concurrency_limit(
+        session=session,
+        concurrency_limit=ConcurrencyLimitV2(
+            name="paused", limit=1, avg_slot_occupancy_seconds=3.0
+        ),
+    )
+    other = await create_concurrency_limit(
+        session=session,
+        concurrency_limit=ConcurrencyLimitV2(
+            name="other", limit=1, avg_slot_occupancy_seconds=3.0
+        ),
+    )
+    limit_ids = [paused.id, other.id]
+    assert await bulk_increment_active_slots(
+        session=session, concurrency_limit_ids=limit_ids, slots=1
+    )
+    await update_concurrency_limit(
+        session=session,
+        concurrency_limit_id=paused.id,
+        concurrency_limit=ConcurrencyLimitV2Update(limit=0),
+    )
+
+    assert await bulk_decrement_active_slots(
+        session=session,
+        concurrency_limit_ids=limit_ids,
+        slots=1,
+        occupancy_seconds=5.0,
+    )
+
+    refreshed = await read_concurrency_limit(session, concurrency_limit_id=paused.id)
+    assert refreshed
+    assert refreshed.active_slots == 0
+    assert refreshed.avg_slot_occupancy_seconds == 3.0
+
+    refreshed = await read_concurrency_limit(session, concurrency_limit_id=other.id)
+    assert refreshed
+    assert refreshed.active_slots == 0
+    assert refreshed.avg_slot_occupancy_seconds == 4.0
+
+
 async def test_bulk_update_denied_slots(
     session: AsyncSession,
     locked_concurrency_limit: ConcurrencyLimitV2,
