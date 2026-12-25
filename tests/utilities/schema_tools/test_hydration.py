@@ -6,6 +6,7 @@ from prefect.utilities.schema_tools.hydration import (
     InvalidJinja,
     InvalidJSON,
     InvalidPrefectKind,
+    InvalidVariableName,
     TemplateNotFound,
     ValidJinja,
     ValueNotFound,
@@ -107,6 +108,52 @@ class TestHydrateWithNonStringPrefectKind:
         """Like unrecognized string kinds, these pass `value` through."""
         assert hydrate({"param": {"__prefect_kind": kind, "value": "hello"}}) == {
             "param": "hello"
+        }
+
+
+class TestHydrateWithNonStringTemplateOrVariableName:
+    @pytest.mark.parametrize("render", [True, False])
+    @pytest.mark.parametrize(
+        "value, type_name",
+        [(["a"], "list"), (123, "int"), (None, "NoneType")],
+        ids=["list", "int", "none"],
+    )
+    @pytest.mark.parametrize(
+        "kind, key, error",
+        [
+            ("jinja", "template", InvalidJinja),
+            ("workspace_variable", "variable_name", InvalidVariableName),
+        ],
+    )
+    def test_hydrate_returns_error(
+        self,
+        kind: str,
+        key: str,
+        error: type,
+        value: object,
+        type_name: str,
+        render: bool,
+    ):
+        ctx = HydrationContext(render_jinja=render, render_workspace_variables=render)
+
+        assert hydrate({"param": {"__prefect_kind": kind, key: value}}, ctx) == {
+            "param": error(detail=f"expected a string, got {type_name}")
+        }
+
+    @pytest.mark.parametrize(
+        "kind, key, error",
+        [
+            ("jinja", "template", InvalidJinja),
+            ("workspace_variable", "variable_name", InvalidVariableName),
+        ],
+    )
+    def test_nested_value_that_hydrates_to_non_string(
+        self, kind: str, key: str, error: type
+    ):
+        nested = {"__prefect_kind": "json", "value": '["a"]'}
+
+        assert hydrate({"param": {"__prefect_kind": kind, key: nested}}) == {
+            "param": error(detail="expected a string, got list")
         }
 
 
